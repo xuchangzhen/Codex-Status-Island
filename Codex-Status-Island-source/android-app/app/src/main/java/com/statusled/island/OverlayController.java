@@ -24,8 +24,8 @@ final class OverlayController {
     private static final int COMPACT_WIDTH_DP = 78;
     private static final int COMPACT_HEIGHT_DP = 28;
     private static final int EXPANDED_HEIGHT_DP = 38;
-    private static final int COMPACT_Y_DP = 7;
-    private static final int EXPANDED_GAP_DP = 5;
+    private static final int COMPACT_Y_DP = 4;
+    private static final int EXPANDED_GAP_DP = 0;
     private static final long NORMAL_HOLD_MS = 4000L;
     private static final long IMPORTANT_HOLD_MS = 6500L;
 
@@ -259,11 +259,7 @@ final class OverlayController {
     }
 
     private int expandedY() {
-        int resourceId = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
-        int statusBarHeight = resourceId > 0
-                ? context.getResources().getDimensionPixelSize(resourceId)
-                : dp(24);
-        return statusBarHeight + dp(EXPANDED_GAP_DP);
+        return compactY() + dp(28);
     }
 
     private void restartPulse() {

@@ -61,7 +61,7 @@ public final class MainActivity extends Activity {
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         page.addView(title);
 
-        TextView intro = text("让努比亚手机或平板在其他应用上方，用顶部胶囊和跑马灯显示电脑端 Codex 的实时状态。", 15, Color.rgb(75, 85, 99));
+        TextView intro = text("让努比亚手机或平板用自动收起的顶部小胶囊显示 Codex 状态；状态变化时展开提醒，随后自动缩回。", 15, Color.rgb(75, 85, 99));
         intro.setLineSpacing(dp(3), 1f);
         page.addView(intro);
 
@@ -117,7 +117,7 @@ public final class MainActivity extends Activity {
         addressText = cardText();
         page.addView(addressText, top(dp(8)));
 
-        TextView tip = text("使用提示：状态胶囊可以拖动；轻点胶囊会在简短状态与详细说明之间切换。手机、平板和电脑必须处于同一局域网。", 13, Color.rgb(107, 114, 128));
+        TextView tip = text("使用提示：平时只显示顶部小胶囊；状态变化时会短暂展开并自动收回。轻点可展开或切换详细说明，也可以拖动位置。手机、平板和电脑必须处于同一局域网。", 13, Color.rgb(107, 114, 128));
         tip.setLineSpacing(dp(3), 1f);
         page.addView(tip, top(dp(18)));
         return scroll;

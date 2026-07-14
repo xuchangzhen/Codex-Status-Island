@@ -1,0 +1,16 @@
+# 忽略所有以点开头的文件和文件夹
+.*
+
+# 但保留项目根目录下的 .gitignore 本身
+!/.gitignore
+
+# Keep project automation and ignore generated Android output.
+!/.github/
+!/.github/**
+android-app/.gradle/
+android-app/local.properties
+android-app/**/build/
+*.apk
+*.egg-info/
+__pycache__/
+.pytest_cache/

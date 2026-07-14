@@ -21,9 +21,11 @@ import android.widget.TextView;
 
 /** A small, auto-collapsing overlay inspired by the iPhone Dynamic Island. */
 final class OverlayController {
-    private static final int COMPACT_WIDTH_DP = 62;
-    private static final int COMPACT_HEIGHT_DP = 24;
-    private static final int EXPANDED_HEIGHT_DP = 46;
+    private static final int COMPACT_WIDTH_DP = 78;
+    private static final int COMPACT_HEIGHT_DP = 28;
+    private static final int EXPANDED_HEIGHT_DP = 38;
+    private static final int COMPACT_Y_DP = 7;
+    private static final int EXPANDED_GAP_DP = 5;
     private static final long NORMAL_HOLD_MS = 4000L;
     private static final long IMPORTANT_HOLD_MS = 6500L;
 
@@ -34,6 +36,8 @@ final class OverlayController {
 
     private LinearLayout pill;
     private View dot;
+    private View cameraGap;
+    private View compactAccent;
     private TextView text;
     private WindowManager.LayoutParams params;
     private ObjectAnimator pulse;
@@ -41,7 +45,6 @@ final class OverlayController {
     private StatusState current;
     private String lastStateName;
     private boolean expanded;
-    private boolean showingDetail;
 
     OverlayController(Context context) {
         this.context = context;
@@ -65,7 +68,6 @@ final class OverlayController {
         if (!canShow()) return;
         if (pill == null) createView();
 
-        showingDetail = false;
         applyState();
         if (pill.getParent() == null) windowManager.addView(pill, params);
 
@@ -98,22 +100,31 @@ final class OverlayController {
         pill.setElevation(dp(12));
 
         dot = new View(context);
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dotParams.rightMargin = dp(9);
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(7), dp(7));
         pill.addView(dot, dotParams);
+
+        // Keep a clean dark area behind the physical camera while showing the
+        // current Codex colour on both sides of it.
+        cameraGap = new View(context);
+        LinearLayout.LayoutParams cameraGapParams = new LinearLayout.LayoutParams(dp(28), dp(1));
+        cameraGapParams.leftMargin = dp(7);
+        cameraGapParams.rightMargin = dp(7);
+        pill.addView(cameraGap, cameraGapParams);
+
+        compactAccent = new View(context);
+        pill.addView(compactAccent, new LinearLayout.LayoutParams(dp(7), dp(7)));
 
         text = new TextView(context);
         text.setTextColor(Color.WHITE);
-        text.setTextSize(13);
+        text.setTextSize(12);
         text.setSingleLine(true);
         text.setEllipsize(TextUtils.TruncateAt.MARQUEE);
         text.setMarqueeRepeatLimit(-1);
         text.setHorizontallyScrolling(true);
         text.setSelected(true);
-        text.setMaxWidth(dp(300));
+        text.setMaxWidth(dp(220));
         pill.addView(text, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        dot.setVisibility(View.GONE);
         text.setVisibility(View.GONE);
 
         params = new WindowManager.LayoutParams(
@@ -129,20 +140,16 @@ final class OverlayController {
                 PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        params.y = dp(2);
+        params.y = compactY();
 
         pill.setOnClickListener(view -> {
             if (current == null) return;
             if (!expanded) {
-                showingDetail = false;
                 text.setText(current.label);
                 expandTemporarily();
                 return;
             }
-            showingDetail = !showingDetail;
-            text.setText(showingDetail ? current.detail : current.label);
-            text.setSelected(true);
-            scheduleCollapse();
+            setExpanded(false, true);
         });
         pill.setOnTouchListener(new DragListener());
     }
@@ -153,7 +160,8 @@ final class OverlayController {
         text.setSelected(true);
         pill.setBackground(pillBackground(current.color));
         dot.setBackground(circle(current.color));
-        if (expanded) restartPulse();
+        compactAccent.setBackground(circle(current.color));
+        restartPulse();
 
         pill.setScaleX(0.97f);
         pill.setScaleY(0.97f);
@@ -179,35 +187,47 @@ final class OverlayController {
 
         if (value) {
             pill.setGravity(Gravity.CENTER_VERTICAL);
-            pill.setPadding(dp(14), dp(7), dp(14), dp(7));
+            pill.setPadding(dp(12), dp(5), dp(12), dp(5));
             dot.setVisibility(View.VISIBLE);
+            LinearLayout.LayoutParams dotParams = (LinearLayout.LayoutParams) dot.getLayoutParams();
+            dotParams.rightMargin = dp(8);
+            dot.setLayoutParams(dotParams);
+            cameraGap.setVisibility(View.GONE);
+            compactAccent.setVisibility(View.GONE);
             text.setVisibility(View.VISIBLE);
             text.setAlpha(1f);
             restartPulse();
         } else {
-            stopPulse();
-            showingDetail = false;
-            dot.setVisibility(View.GONE);
+            dot.setVisibility(View.VISIBLE);
+            LinearLayout.LayoutParams dotParams = (LinearLayout.LayoutParams) dot.getLayoutParams();
+            dotParams.rightMargin = 0;
+            dot.setLayoutParams(dotParams);
+            cameraGap.setVisibility(View.VISIBLE);
+            compactAccent.setVisibility(View.VISIBLE);
             text.setVisibility(View.GONE);
             pill.setPadding(0, 0, 0, 0);
             pill.setGravity(Gravity.CENTER);
+            restartPulse();
         }
 
         int targetWidth = value ? expandedWidth() : dp(COMPACT_WIDTH_DP);
         int targetHeight = dp(value ? EXPANDED_HEIGHT_DP : COMPACT_HEIGHT_DP);
+        int targetY = value ? expandedY() : compactY();
         if (animate && pill.getParent() != null) {
-            animateSize(targetWidth, targetHeight);
+            animateLayout(targetWidth, targetHeight, targetY);
         } else {
             params.width = targetWidth;
             params.height = targetHeight;
+            params.y = targetY;
             if (pill.getParent() != null) windowManager.updateViewLayout(pill, params);
         }
     }
 
-    private void animateSize(int targetWidth, int targetHeight) {
+    private void animateLayout(int targetWidth, int targetHeight, int targetY) {
         cancelSizeAnimation();
         final int startWidth = params.width;
         final int startHeight = params.height;
+        final int startY = params.y;
         sizeAnimator = ValueAnimator.ofFloat(0f, 1f);
         sizeAnimator.setDuration(240L);
         sizeAnimator.setInterpolator(new DecelerateInterpolator());
@@ -215,6 +235,7 @@ final class OverlayController {
             float fraction = (float) animation.getAnimatedValue();
             params.width = startWidth + Math.round((targetWidth - startWidth) * fraction);
             params.height = startHeight + Math.round((targetHeight - startHeight) * fraction);
+            params.y = startY + Math.round((targetY - startY) * fraction);
             if (pill != null && pill.getParent() != null) {
                 windowManager.updateViewLayout(pill, params);
             }
@@ -229,12 +250,25 @@ final class OverlayController {
 
     private int expandedWidth() {
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-        return Math.min(screenWidth - dp(24), dp(360));
+        int contentWidth = (int) Math.ceil(text.getPaint().measureText(current == null ? "Codex" : current.label));
+        return Math.min(screenWidth - dp(32), Math.max(dp(148), contentWidth + dp(52)));
+    }
+
+    private int compactY() {
+        return dp(COMPACT_Y_DP);
+    }
+
+    private int expandedY() {
+        int resourceId = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int statusBarHeight = resourceId > 0
+                ? context.getResources().getDimensionPixelSize(resourceId)
+                : dp(24);
+        return statusBarHeight + dp(EXPANDED_GAP_DP);
     }
 
     private void restartPulse() {
         stopPulse();
-        if (current == null || !current.pulse || !expanded) return;
+        if (current == null || !current.pulse) return;
         pulse = ObjectAnimator.ofFloat(dot, View.ALPHA, 1f, 0.25f, 1f);
         pulse.setDuration("permission".equals(current.name) || "blocked".equals(current.name) ? 650 : 1300);
         pulse.setRepeatCount(ValueAnimator.INFINITE);
@@ -249,8 +283,8 @@ final class OverlayController {
 
     private GradientDrawable pillBackground(int color) {
         GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(Color.rgb(5, 5, 7));
-        drawable.setCornerRadius(dp(24));
+        drawable.setColor(Color.argb(247, 13, 15, 20));
+        drawable.setCornerRadius(dp(20));
         drawable.setStroke(dp(1), color);
         return drawable;
     }

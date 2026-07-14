@@ -117,7 +117,7 @@ public final class MainActivity extends Activity {
         addressText = cardText();
         page.addView(addressText, top(dp(8)));
 
-        TextView tip = text("使用提示：平时只显示顶部小胶囊；状态变化时会短暂展开并自动收回。轻点可展开或切换详细说明，也可以拖动位置。手机、平板和电脑必须处于同一局域网。", 13, Color.rgb(107, 114, 128));
+        TextView tip = text("使用提示：小胶囊两侧颜色代表当前状态；状态变化时会在通知栏下方短暂展开并自动收回。轻点可展开或收回，也可以拖动位置。手机、平板和电脑必须处于同一局域网。", 13, Color.rgb(107, 114, 128));
         tip.setLineSpacing(dp(3), 1f);
         page.addView(tip, top(dp(18)));
         return scroll;

@@ -1,0 +1,7 @@
+name = "codex-status-island"
+main = "src/index.js"
+compatibility_date = "2026-07-14"
+
+[[d1_databases]]
+binding = "STATUS_DB"
+database_name = "codex-status-island"

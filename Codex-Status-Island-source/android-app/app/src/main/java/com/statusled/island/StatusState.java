@@ -25,7 +25,7 @@ final class StatusState {
         switch (state) {
             case "idle":
             case "session_start":
-                result = new StatusState("idle", "Codex · 空闲", "Codex 已连接，正在等待新任务", Color.rgb(34, 197, 94), false, true);
+                result = new StatusState("idle", "Codex · 空闲", "Codex 已连接，正在等待新任务", Color.rgb(53, 42, 212), false, true);
                 break;
             case "thinking":
                 result = new StatusState("thinking", "Codex · 正在思考", "已收到任务，正在分析和规划", Color.rgb(168, 85, 247), true, true);

@@ -19,6 +19,7 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
     static final String PREFS = "status_island";
     static final String PREF_PORT = "port";
     static final String PREF_TOKEN = "token";
+    static final String PREF_CLOUD_URL = "cloud_url";
     static final int DEFAULT_PORT = 17321;
     static final String DEFAULT_TOKEN = "codex";
 
@@ -28,6 +29,7 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
     private final Handler main = new Handler(Looper.getMainLooper());
     private OverlayController overlay;
     private StatusHttpServer server;
+    private CloudStatusPoller cloudPoller;
     private StatusState current = StatusState.from("idle", "");
 
     @Override public void onCreate() {
@@ -45,6 +47,7 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
 
         startForeground(NOTIFICATION_ID, notification("正在启动状态接收服务", Color.rgb(34, 197, 94)));
         restartServer();
+        restartCloudPoller();
 
         if (ACTION_PREVIEW.equals(action)) {
             apply(StatusState.from("working", "状态岛预览：Codex 正在运行工具、检查文件并执行测试"));
@@ -61,6 +64,31 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
         String token = prefs.getString(PREF_TOKEN, DEFAULT_TOKEN);
         server = new StatusHttpServer(port, token == null ? DEFAULT_TOKEN : token, this);
         server.start();
+    }
+
+    private void restartCloudPoller() {
+        if (cloudPoller != null) cloudPoller.stop();
+        cloudPoller = null;
+
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String url = prefs.getString(PREF_CLOUD_URL, "");
+        String token = prefs.getString(PREF_TOKEN, DEFAULT_TOKEN);
+        if (url == null || url.trim().isEmpty()) return;
+
+        cloudPoller = new CloudStatusPoller(url.trim(), token == null ? DEFAULT_TOKEN : token,
+                new CloudStatusPoller.Listener() {
+                    @Override public void onCloudStatus(StatusState state) {
+                        main.post(() -> apply(state));
+                    }
+
+                    @Override public void onCloudError(String message) {
+                        main.post(() -> {
+                            NotificationManager manager = getSystemService(NotificationManager.class);
+                            manager.notify(NOTIFICATION_ID, notification(message, Color.rgb(251, 146, 60)));
+                        });
+                    }
+                });
+        cloudPoller.start();
     }
 
     @Override public void onStatus(StatusState state) {
@@ -106,6 +134,7 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
 
     @Override public void onDestroy() {
         if (server != null) server.stop();
+        if (cloudPoller != null) cloudPoller.stop();
         server = null;
         if (overlay != null) overlay.destroy();
         stopForeground(STOP_FOREGROUND_REMOVE);

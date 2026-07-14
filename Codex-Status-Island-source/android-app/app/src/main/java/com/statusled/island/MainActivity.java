@@ -27,6 +27,7 @@ import java.util.List;
 public final class MainActivity extends Activity {
     private EditText portInput;
     private EditText tokenInput;
+    private EditText cloudUrlInput;
     private TextView addressText;
     private TextView permissionText;
 
@@ -88,6 +89,16 @@ public final class MainActivity extends Activity {
         tokenInput.setBackgroundResource(R.drawable.field_bg);
         page.addView(tokenInput, top(dp(7)));
 
+        TextView cloudUrlLabel = fieldLabel("Cloudflare 云端地址（可选）");
+        page.addView(cloudUrlLabel, top(dp(18)));
+        cloudUrlInput = new EditText(this);
+        cloudUrlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        cloudUrlInput.setTextSize(16);
+        cloudUrlInput.setSingleLine(true);
+        cloudUrlInput.setHint("https://你的-worker.workers.dev");
+        cloudUrlInput.setBackgroundResource(R.drawable.field_bg);
+        page.addView(cloudUrlInput, top(dp(7)));
+
         Button overlayButton = button("1. 授予悬浮窗权限", false);
         overlayButton.setOnClickListener(view -> openOverlayPermission());
         page.addView(overlayButton, top(dp(22)));
@@ -127,6 +138,7 @@ public final class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(StatusService.PREFS, MODE_PRIVATE);
         portInput.setText(String.valueOf(prefs.getInt(StatusService.PREF_PORT, StatusService.DEFAULT_PORT)));
         tokenInput.setText(prefs.getString(StatusService.PREF_TOKEN, StatusService.DEFAULT_TOKEN));
+        cloudUrlInput.setText(prefs.getString(StatusService.PREF_CLOUD_URL, ""));
     }
 
     private boolean saveSettings() {
@@ -137,6 +149,7 @@ public final class MainActivity extends Activity {
             port = -1;
         }
         String token = tokenInput.getText().toString().trim();
+        String cloudUrl = cloudUrlInput.getText().toString().trim();
         if (port < 1024 || port > 65535) {
             Toast.makeText(this, "端口必须在 1024～65535 之间", Toast.LENGTH_LONG).show();
             return false;
@@ -145,9 +158,14 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "连接口令请设置为 4～64 个字符", Toast.LENGTH_LONG).show();
             return false;
         }
+        if (!cloudUrl.isEmpty() && !(cloudUrl.startsWith("https://") || cloudUrl.startsWith("http://"))) {
+            Toast.makeText(this, "Cloudflare 地址必须以 https:// 或 http:// 开头", Toast.LENGTH_LONG).show();
+            return false;
+        }
         getSharedPreferences(StatusService.PREFS, MODE_PRIVATE).edit()
                 .putInt(StatusService.PREF_PORT, port)
                 .putString(StatusService.PREF_TOKEN, token)
+                .putString(StatusService.PREF_CLOUD_URL, cloudUrl.replaceAll("/+$", ""))
                 .apply();
         return true;
     }

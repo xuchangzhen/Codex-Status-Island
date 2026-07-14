@@ -21,13 +21,16 @@ import android.widget.TextView;
 
 /** A small, auto-collapsing overlay inspired by the iPhone Dynamic Island. */
 final class OverlayController {
-    private static final int COMPACT_WIDTH_DP = 78;
+    private static final int COMPACT_WIDTH_DP = 82;
     private static final int COMPACT_HEIGHT_DP = 28;
     private static final int EXPANDED_HEIGHT_DP = 38;
     private static final int COMPACT_Y_DP = 4;
     private static final int EXPANDED_GAP_DP = 0;
     private static final long NORMAL_HOLD_MS = 4000L;
     private static final long IMPORTANT_HOLD_MS = 6500L;
+    private static final int COMPACT_TOUCH_WIDTH_DP = 112;
+    private static final int COMPACT_TOUCH_HEIGHT_DP = 48;
+    private static final int COMPACT_TOUCH_OVERLAP_DP = 2;
 
     private final Context context;
     private final WindowManager windowManager;
@@ -37,7 +40,7 @@ final class OverlayController {
     private LinearLayout pill;
     private View dot;
     private View cameraGap;
-    private View compactAccent;
+    //private View compactAccent;
     private TextView text;
     private WindowManager.LayoutParams params;
     private ObjectAnimator pulse;
@@ -45,6 +48,9 @@ final class OverlayController {
     private StatusState current;
     private String lastStateName;
     private boolean expanded;
+    private View compactTouchZone;
+    private WindowManager.LayoutParams compactTouchParams;
+    private final Runnable showCompactTouchZoneTask = this::showCompactTouchZone;
 
     OverlayController(Context context) {
         this.context = context;
@@ -81,6 +87,8 @@ final class OverlayController {
     }
 
     void hide() {
+        main.removeCallbacks(showCompactTouchZoneTask);
+        hideCompactTouchZone();
         main.removeCallbacks(collapseTask);
         stopPulse();
         cancelSizeAnimation();
@@ -111,8 +119,8 @@ final class OverlayController {
         cameraGapParams.rightMargin = dp(7);
         pill.addView(cameraGap, cameraGapParams);
 
-        compactAccent = new View(context);
-        pill.addView(compactAccent, new LinearLayout.LayoutParams(dp(7), dp(7)));
+        //compactAccent = new View(context);
+        //pill.addView(compactAccent, new LinearLayout.LayoutParams(dp(7), dp(7)));
 
         text = new TextView(context);
         text.setTextColor(Color.WHITE);
@@ -139,19 +147,41 @@ final class OverlayController {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
         );
+
+            compactTouchZone = new View(context);
+            compactTouchZone.setBackgroundColor(Color.TRANSPARENT);
+            compactTouchZone.setClickable(true);
+            compactTouchZone.setOnClickListener(view -> toggleExpanded());
+
+            compactTouchParams = new WindowManager.LayoutParams(
+                    dp(COMPACT_TOUCH_WIDTH_DP),
+                    dp(COMPACT_TOUCH_HEIGHT_DP),
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                            ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                            : WindowManager.LayoutParams.TYPE_PHONE,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+            );
+            compactTouchParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+
         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         params.y = compactY();
 
-        pill.setOnClickListener(view -> {
-            if (current == null) return;
-            if (!expanded) {
-                text.setText(current.label);
-                expandTemporarily();
-                return;
-            }
-            setExpanded(false, true);
-        });
         pill.setOnTouchListener(new DragListener());
+    }
+
+    private void toggleExpanded() {
+        if (current == null || text == null) return;
+
+        // 以实际显示状态为准，避免 expanded 变量与界面动画不同步。
+        if (text.getVisibility() == View.VISIBLE) {
+            setExpanded(false, true);
+        } else {
+            text.setText(current.label);
+            expandTemporarily();
+        }
     }
 
     private void applyState() {
@@ -160,7 +190,7 @@ final class OverlayController {
         text.setSelected(true);
         pill.setBackground(pillBackground(current.color));
         dot.setBackground(circle(current.color));
-        compactAccent.setBackground(circle(current.color));
+        //compactAccent.setBackground(circle(current.color));
         restartPulse();
 
         pill.setScaleX(0.97f);
@@ -183,6 +213,10 @@ final class OverlayController {
     private void setExpanded(boolean value, boolean animate) {
         if (pill == null || params == null) return;
         expanded = value;
+        if (value) {
+            main.removeCallbacks(showCompactTouchZoneTask);
+            hideCompactTouchZone();
+        }
         main.removeCallbacks(collapseTask);
 
         if (value) {
@@ -193,7 +227,7 @@ final class OverlayController {
             dotParams.rightMargin = dp(8);
             dot.setLayoutParams(dotParams);
             cameraGap.setVisibility(View.GONE);
-            compactAccent.setVisibility(View.GONE);
+            //compactAccent.setVisibility(View.GONE);
             text.setVisibility(View.VISIBLE);
             text.setAlpha(1f);
             restartPulse();
@@ -203,7 +237,7 @@ final class OverlayController {
             dotParams.rightMargin = 0;
             dot.setLayoutParams(dotParams);
             cameraGap.setVisibility(View.VISIBLE);
-            compactAccent.setVisibility(View.VISIBLE);
+            //compactAccent.setVisibility(View.VISIBLE);
             text.setVisibility(View.GONE);
             pill.setPadding(0, 0, 0, 0);
             pill.setGravity(Gravity.CENTER);
@@ -220,6 +254,10 @@ final class OverlayController {
             params.height = targetHeight;
             params.y = targetY;
             if (pill.getParent() != null) windowManager.updateViewLayout(pill, params);
+        }
+        if (!value) {
+            main.removeCallbacks(showCompactTouchZoneTask);
+            main.postDelayed(showCompactTouchZoneTask, animate ? 230L : 0L);
         }
     }
 
@@ -323,11 +361,33 @@ final class OverlayController {
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
-                    if (!dragged) view.performClick();
+                    if (!dragged) toggleExpanded();
                     return true;
                 default:
                     return false;
             }
+        }
+    }
+    private void showCompactTouchZone() {
+        if (compactTouchZone == null || compactTouchParams == null
+                || expanded || pill == null || pill.getParent() == null) {
+            return;
+        }
+
+        compactTouchParams.x = params.x;
+        // 透明层覆盖整个收起态岛，并向下多延伸一小段。
+        compactTouchParams.y = params.y - dp(COMPACT_TOUCH_OVERLAP_DP);
+
+        if (compactTouchZone.getParent() == null) {
+            windowManager.addView(compactTouchZone, compactTouchParams);
+        } else {
+            windowManager.updateViewLayout(compactTouchZone, compactTouchParams);
+        }
+    }
+
+    private void hideCompactTouchZone() {
+        if (compactTouchZone != null && compactTouchZone.getParent() != null) {
+            windowManager.removeView(compactTouchZone);
         }
     }
 }

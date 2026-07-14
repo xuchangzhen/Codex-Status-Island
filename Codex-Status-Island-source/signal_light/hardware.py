@@ -106,12 +106,55 @@ class MobileStatusClient:
                     payload = response.read().decode("utf-8", errors="replace")
                 _raise_for_mobile_response(payload)
                 successes += 1
-            except (HTTPError, URLError, OSError, SignalLightError) as exc:
+            except HTTPError as exc:
+                failures.append(f"{base_url}: {exc}")
+            except (URLError, OSError, SignalLightError) as exc:
+                if base_url.startswith("https://"):
+                    try:
+                        _post_mobile_with_curl(
+                            base_url.rstrip("/") + "/api/status",
+                            body,
+                            self.mapping.mobile_token,
+                        )
+                        successes += 1
+                        continue
+                    except SignalLightError as curl_exc:
+                        failures.append(f"{base_url}: {exc}; curl fallback: {curl_exc}")
+                        continue
                 failures.append(f"{base_url}: {exc}")
 
         # A sleeping/offline tablet must not prevent an online phone from updating.
         if successes == 0:
             raise SignalLightError("No mobile display accepted the status: " + "; ".join(failures))
+
+
+
+def _post_mobile_with_curl(url: str, body: bytes, token: str) -> None:
+    import subprocess
+    try:
+        result = subprocess.run(
+            [
+                "curl", "--fail", "--silent", "--show-error",
+                "--connect-timeout", "8", "--max-time", "15",
+                "-X", "POST", url,
+                "-H", "Content-Type: application/json; charset=utf-8",
+                "-H", f"X-StatusLed-Token: {token}",
+                "--data-binary", "@-",
+            ],
+            input=body,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=20,
+        )
+    except FileNotFoundError as exc:
+        raise SignalLightError("系统未找到 curl") from exc
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        error = getattr(exc, "stderr", b"") or b""
+        if isinstance(error, bytes):
+            error = error.decode("utf-8", errors="replace")
+        raise SignalLightError(str(error).strip() or "curl 请求失败") from exc
+    _raise_for_mobile_response(result.stdout.decode("utf-8", errors="replace"))
 
 
 class _Driver(Protocol):

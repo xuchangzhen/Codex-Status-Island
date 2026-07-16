@@ -19,7 +19,9 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** A small, auto-collapsing overlay inspired by the iPhone Dynamic Island. */
+/**
+ * 将 StatusState 渲染为系统级悬浮窗；它只消费显示模型，不关心状态来自局域网还是云端。
+ */
 final class OverlayController {
     private static final int COMPACT_WIDTH_DP = 82;
     private static final int COMPACT_HEIGHT_DP = 28;
@@ -62,6 +64,8 @@ final class OverlayController {
     }
 
     void update(StatusState state) {
+        // StatusService 每次收到状态都会调用这里。先更新模型，再按 visible/权限决定
+        // 是否创建或移除 WindowManager 视图，避免网络层直接处理 UI 生命周期。
         boolean firstState = current == null;
         boolean stateChanged = lastStateName == null || !lastStateName.equals(state.name);
         current = state;
@@ -101,6 +105,8 @@ final class OverlayController {
     }
 
     private void createView() {
+        // 视图只创建一次，后续状态更新只替换颜色、文案和动画状态，减少悬浮窗反复
+        // add/remove 带来的闪烁和 WindowManager 时序问题。
         pill = new LinearLayout(context);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER);
@@ -148,6 +154,7 @@ final class OverlayController {
                 PixelFormat.TRANSLUCENT
         );
 
+            // 收起态胶囊很窄，额外透明层仅扩大可点击区域；其尺寸与位置参数保持不变。
             compactTouchZone = new View(context);
             compactTouchZone.setBackgroundColor(Color.TRANSPARENT);
             compactTouchZone.setClickable(true);
@@ -213,6 +220,8 @@ final class OverlayController {
     private void setExpanded(boolean value, boolean animate) {
         if (pill == null || params == null) return;
         expanded = value;
+        // 展开时移除透明点击层，避免它盖住文字区域；收起动画结束后再加回，确保
+        // 点击始终由当前可见形态接收。
         if (value) {
             main.removeCallbacks(showCompactTouchZoneTask);
             hideCompactTouchZone();
@@ -262,6 +271,8 @@ final class OverlayController {
     }
 
     private void animateLayout(int targetWidth, int targetHeight, int targetY) {
+        // 同一份 LayoutParams 同时驱动宽、高、纵向位置，保证 WindowManager 中的
+        // 胶囊在整个过渡期间保持一致，而不是由多个动画互相覆盖。
         cancelSizeAnimation();
         final int startWidth = params.width;
         final int startHeight = params.height;
@@ -361,6 +372,7 @@ final class OverlayController {
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
+                    // 用移动阈值区分拖动和点击：拖动只调整悬浮窗位置，点击才切换展开。
                     if (!dragged) toggleExpanded();
                     return true;
                 default:

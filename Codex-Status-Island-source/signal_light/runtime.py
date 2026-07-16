@@ -55,6 +55,8 @@ REPEATING_WORKER_SIGNALS = {name for name, agent_signal in SIGNALS.items() if ag
 
 def apply_signal(signal: AgentSignal, *, speed: float = 1.0) -> None:
     """Apply a signal as the current persistent status."""
+    # mobile 后端由 Android/云端保存“语义状态”，无需在电脑保留闪烁进程；实体
+    # 灯则要用独立 worker 持续播放 repeat 信号，二者在这里统一分流。
     if _mobile_mapping() is not None:
         stop_notice_worker()
         stop_sleep_worker()
@@ -103,6 +105,8 @@ def apply_signal_now(signal: AgentSignal, *, speed: float = 1.0) -> None:
 
 def apply_session_signal(session_key: str, signal_name: str, *, speed: float = 1.0) -> str:
     """Update one Codex session state, then apply the aggregated global state."""
+    # 多个 Hook 进程可能同时读写 sessions.json。文件锁将“更新会话 + 计算聚合 +
+    # 写回”变成一个原子临界区，防止较晚写入的旧快照覆盖新状态。
     with _state_lock():
         state = _read_session_state()
         sessions = state.setdefault("sessions", {})
@@ -129,6 +133,8 @@ def apply_session_signal(session_key: str, signal_name: str, *, speed: float = 1
 
         aggregate = aggregate_sessions(sessions)
         _write_session_state(state)
+        # 完成提示只在没有更高优先级（阻塞/授权）状态时短暂展示，随后会从
+        # sessions.json 重新计算并恢复其余会话的真实状态。
         if should_show_session_end_notice:
             apply_session_end_notice(aggregate, speed=speed)
         else:
@@ -195,6 +201,7 @@ def clear_session_state() -> None:
 
 
 def aggregate_sessions(sessions: dict[str, object]) -> str:
+    """按用户处理优先级把多会话状态折叠为一个全局显示状态。"""
     signals = []
     for value in sessions.values():
         if isinstance(value, dict):
@@ -202,6 +209,8 @@ def aggregate_sessions(sessions: dict[str, object]) -> str:
             if isinstance(signal_name, str):
                 signals.append(signal_name)
 
+    # 这里刻意不是“最后事件胜出”：一个仍在等待授权的会话不应因另一会话开始
+    # 工作而从状态岛上消失，因此优先级按需要用户介入的紧急程度排列。
     if any(signal_name in RED_SIGNALS for signal_name in signals):
         return "blocked"
     if any(signal_name == "permission" for signal_name in signals):
@@ -317,6 +326,8 @@ def _write_session_state(state: dict[str, object]) -> None:
 
 
 def _prune_sessions(sessions: dict[str, object], now: float) -> None:
+    # Hook 进程可能因异常或电脑休眠而收不到结束事件；TTL 让遗留会话不会永久
+    # 霸占聚合状态。
     expired = []
     for session_key, value in sessions.items():
         if not isinstance(value, dict):
@@ -356,6 +367,7 @@ def _worker_pid_matches(pid_file: Path, expected_pid: int) -> bool:
 
 def _play_with_retries(signal: AgentSignal, *, speed: float) -> None:
     last_error: SignalLightError | None = None
+    # 短暂重试覆盖手机刚唤醒、Wi-Fi 切换等瞬态故障；仍全部失败才向 Hook 返回错误。
     for _ in range(12):
         try:
             if _mobile_mapping() is not None:
@@ -391,6 +403,8 @@ def _spawn_worker_process(
     log_file: Path,
     verify_startup: bool = True,
 ) -> None:
+    # repeat 信号放进脱离 Hook 生命周期的子进程。Hook 命令很快退出，但实体灯仍
+    # 可持续闪烁，直到下一状态显式停止它。
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     command = [
         sys.executable,
@@ -548,6 +562,8 @@ def _is_worker_command(command: str, signal_names: set[str]) -> bool:
 
 
 def _worker_owner_token() -> str:
+    # 进程命令中带项目+状态目录派生的标识，清理遗留 worker 时只匹配本项目实例，
+    # 不误杀其他仓库或其他用户启动的 signal-light。
     identity = f"{PROJECT_ROOT}|{STATE_DIR.expanduser().resolve()}"
     return sha256(identity.encode("utf-8")).hexdigest()[:16]
 

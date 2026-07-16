@@ -13,6 +13,8 @@ import android.os.IBinder;
 import android.os.Looper;
 
 public final class StatusService extends Service implements StatusHttpServer.Listener {
+    // 服务是手机端的协调层：本地 HTTP 与云端轮询只负责收消息，所有 UI 更新都汇到
+    // apply()，以确保悬浮窗和前台通知始终反映同一个 StatusState。
     static final String ACTION_START = "com.statusled.island.START";
     static final String ACTION_STOP = "com.statusled.island.STOP";
     static final String ACTION_PREVIEW = "com.statusled.island.PREVIEW";
@@ -45,6 +47,8 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
             return START_NOT_STICKY;
         }
 
+        // 前台服务让 Android 知道这是用户可见的持续连接，降低后台限制将本地 HTTP
+        // 服务或云端轮询提前回收的概率。
         startForeground(NOTIFICATION_ID, notification("正在启动状态接收服务", Color.rgb(34, 197, 94)));
         restartServer();
         restartCloudPoller();
@@ -58,6 +62,7 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
     }
 
     private void restartServer() {
+        // 设置改动后重建监听器，避免端口/口令与界面保存值不一致。
         if (server != null) server.stop();
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         int port = prefs.getInt(PREF_PORT, DEFAULT_PORT);
@@ -67,6 +72,7 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
     }
 
     private void restartCloudPoller() {
+        // 云端是本地 HTTP 的补充通道：有地址才启动，从而保持纯局域网部署无需外网。
         if (cloudPoller != null) cloudPoller.stop();
         cloudPoller = null;
 
@@ -103,6 +109,8 @@ public final class StatusService extends Service implements StatusHttpServer.Lis
     }
 
     private void apply(StatusState state) {
+        // 网络线程不能直接操作 WindowManager；无论状态来自 LAN 还是 Cloudflare，
+        // 都经 main Handler 回到主线程后调用这里。
         current = state;
         overlay.update(state);
         NotificationManager manager = getSystemService(NotificationManager.class);

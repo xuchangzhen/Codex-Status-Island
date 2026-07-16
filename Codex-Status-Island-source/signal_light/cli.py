@@ -101,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # CLI 只负责把不同入口汇入同一套 runtime：Hook、手工播放和硬件测试
+    # 最终都会复用信号/会话状态逻辑，避免各入口各自维护一份状态机。
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -130,6 +132,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         hook_argv = ["signal-light", "--event", event] if event else ["signal-light"]
         hook_input = read_codex_hook_input(hook_argv, sys.stdin.read(), os.environ)
+        # Hook 输入的格式可能随 Codex 版本变化；适配器负责容错解析并归一化为
+        # 项目内部信号名，CLI 不直接依赖某一种 JSON 字段结构。
         signal = choose_signal(hook_input)
         key = session_key(hook_input, os.environ)
         return play_hook_signal(signal, session_key=key, dry_run=args.dry_run, quiet=True)
@@ -251,6 +255,8 @@ def play_hook_signal(
         return 0
 
     try:
+        # Hook 不能直接覆盖全局灯光：并发的 Codex 会话会通过 session_key 汇总，
+        # 再由 runtime 选择当前最需要用户注意的那个状态。
         aggregate = apply_session_signal(session_key, signal_name, speed=speed)
     except SignalLightError as exc:
         if not quiet:
@@ -301,6 +307,8 @@ def run_test(*, dry_run: bool = False) -> int:
 
 
 def configure_mobile(urls: str, token: str) -> int:
+    # 将连接信息保存到用户目录，而非仓库配置；这样 Hook 是独立进程时也能自动
+    # 读取同一份手机/云端地址和口令。
     mapping = LightMapping.from_env(
         {
             "SIGNAL_LIGHT_BACKEND": "mobile",

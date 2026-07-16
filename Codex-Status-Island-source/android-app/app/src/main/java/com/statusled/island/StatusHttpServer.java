@@ -17,6 +17,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class StatusHttpServer {
+    // 极简本地 HTTP 接收器：Python 端只需 POST 一个状态 JSON，解析与视觉映射则交给
+    // StatusState/StatusService，网络协议不会渗透到 OverlayController。
     interface Listener {
         void onStatus(StatusState state);
         void onServerError(String message);
@@ -53,6 +55,7 @@ final class StatusHttpServer {
     }
 
     private void acceptLoop() {
+        // accept 线程只接连接；每个客户端交给线程池，避免慢请求阻塞后续状态更新。
         try (ServerSocket socket = new ServerSocket(port)) {
             serverSocket = socket;
             while (running) {
@@ -98,6 +101,7 @@ final class StatusHttpServer {
                 respond(output, 404, "{\"ok\":false,\"error\":\"not found\"}");
                 return;
             }
+            // 局域网端口仍需共享口令，避免同网段任意设备改变状态岛。
             if (!validToken(headers.get("x-statusled-token"))) {
                 respond(output, 401, "{\"ok\":false,\"error\":\"invalid token\"}");
                 return;
@@ -126,6 +130,8 @@ final class StatusHttpServer {
             }
 
             JSONObject json = new JSONObject(new String(body, StandardCharsets.UTF_8));
+            // 将外部字符串收敛为受控的显示模型；未知状态也会落入 attention，防止
+            // 不完整请求直接影响 OverlayController 的内部状态。
             StatusState state = StatusState.from(json.optString("status", "attention"), json.optString("message", ""));
             listener.onStatus(state);
             respond(output, 200, "{\"ok\":true,\"status\":\"" + state.name + "\"}");
@@ -136,6 +142,7 @@ final class StatusHttpServer {
 
     private boolean validToken(String supplied) {
         if (supplied == null) return false;
+        // 使用常量时间比较，避免令牌逐字符比较泄露匹配前缀的时序信息。
         return MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), supplied.getBytes(StandardCharsets.UTF_8));
     }
 

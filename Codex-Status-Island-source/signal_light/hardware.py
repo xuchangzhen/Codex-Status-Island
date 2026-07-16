@@ -35,6 +35,8 @@ class LightMapping:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> "LightMapping":
+        # 环境变量适合一次性覆盖，持久化配置适合 Hook 子进程继承；先合并两者，
+        # 再生成不可变映射，使后续传输层不关心配置来源。
         values: Mapping[str, str] = _with_user_config(environ)
         backend = (
             values.get("SIGNAL_LIGHT_BACKEND")
@@ -68,7 +70,7 @@ class SignalLightError(RuntimeError):
 
 
 class MobileStatusClient:
-    """Send one semantic Codex state to one or more Android displays."""
+    """将语义状态推送给一个或多个 Android 本地服务或 Cloudflare 中继。"""
 
     def __init__(self, mapping: LightMapping) -> None:
         self.mapping = mapping
@@ -91,6 +93,8 @@ class MobileStatusClient:
         ).encode("utf-8")
         failures: list[str] = []
         successes = 0
+        # 同一事件可扇出到手机、平板或 Worker。只要有一个端点成功就算成功，避免
+        # 某台休眠设备阻断其余在线设备的状态更新。
         for base_url in self.mapping.mobile_urls:
             request = Request(
                 base_url.rstrip("/") + "/api/status",
@@ -109,6 +113,8 @@ class MobileStatusClient:
             except HTTPError as exc:
                 failures.append(f"{base_url}: {exc}")
             except (URLError, OSError, SignalLightError) as exc:
+                # 部分 Python TLS 环境与 Worker 的 HTTPS 握手不兼容；仅 HTTPS 失败
+                # 时改用系统 curl，局域网 HTTP 仍保留原始错误以便排查。
                 if base_url.startswith("https://"):
                     try:
                         _post_mobile_with_curl(
@@ -414,6 +420,8 @@ def _traffic_to_rgb(
     master_brightness: float,
     color_order: str = "rbg",
 ) -> list[int]:
+    # 黄灯由红、绿两路同时点亮；color_order 可适配不同 RGB 灯带的实际接线顺序，
+    # 因而上层信号语言始终使用交通灯语义，无需理解硬件通道。
     master = _clamp_float(master_brightness)
     red_level = max(_clamp_float(red), _clamp_float(yellow)) * master
     green_level = max(_clamp_float(green), _clamp_float(yellow)) * master
@@ -467,8 +475,8 @@ def _csv_urls(value: str) -> tuple[str, ...]:
 
 
 def _with_user_config(environ: Mapping[str, str]) -> Mapping[str, str]:
-    # Explicit mappings in tests/callers remain deterministic. Normal CLI and hook
-    # processes pass os.environ and also receive the persisted user configuration.
+    # 测试/调用方传入显式映射时必须保持可预测；常规 CLI 和 Hook 传入 os.environ，
+    # 才叠加用户目录中的持久化配置。
     if environ is not os.environ:
         return environ
     path = Path(environ.get("SIGNAL_LIGHT_CONFIG", "~/.statusled.json")).expanduser()

@@ -12,6 +12,8 @@ from signal_light.agent_signals import SIGNALS
 
 
 EVENT_TO_SIGNAL = {
+    # Codex 事件先被翻译为项目的稳定“灯语”。新增或变化的 Hook payload 只需调整
+    # 此适配层，runtime、Android 和硬件端不需要认识 Codex 的原始事件名。
     "SessionStart": "session_start",
     "UserPromptSubmit": "thinking",
     "PreToolUse": "working",
@@ -39,6 +41,8 @@ def read_codex_hook_input(argv: list[str], stdin_text: str, environ: Mapping[str
     event_name = _event_from_args(argv)
     payload: Mapping[str, Any] = {}
 
+    # 事件名的来源按“命令行 > JSON 载荷 > 环境变量 > 默认 Stop”兜底；这样既兼容
+    # 安装器生成的命令，也兼容不同版本 Codex 传递的输入形式。
     if stdin_text.strip():
         try:
             parsed = json.loads(stdin_text)
@@ -53,6 +57,8 @@ def read_codex_hook_input(argv: list[str], stdin_text: str, environ: Mapping[str
 
 
 def choose_signal(hook_input: CodexHookInput) -> str:
+    # 载荷显式指定语义状态时优先采用它；否则才由事件名推断，避免把已知失败结果
+    # 错误显示成普通工具完成。
     explicit = _first_string(
         hook_input.payload,
         ("signal", "signal_name", "lamp_signal"),
@@ -78,6 +84,8 @@ def choose_signal(hook_input: CodexHookInput) -> str:
 
 
 def session_key(hook_input: CodexHookInput, environ: Mapping[str, str]) -> str:
+    # 会话 ID 允许 runtime 区分并发任务。没有 ID 时退回工作目录，再退回 global，
+    # 保证即使简化 Hook 也总能进入聚合状态机。
     explicit = _first_string(
         hook_input.payload,
         (
@@ -163,6 +171,7 @@ def _find_nested_string(value: Any, keys: tuple[str, ...]) -> str | None:
 
 
 def _structured_failure_marker(payload: Mapping[str, Any]) -> str | None:
+    # 失败信息常嵌套在工具/异常对象中；递归扫描比绑定单一 payload 格式更耐版本变化。
     return _find_failure_marker(
         payload,
         (

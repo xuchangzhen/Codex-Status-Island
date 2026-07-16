@@ -3,6 +3,8 @@ package com.statusled.island;
 import android.graphics.Color;
 
 final class StatusState {
+    // 这是传输协议与 UI 的边界：Python/Worker 传字符串，手机其余模块只处理这个
+    // 已规范化的模型，因此颜色、文案、可见性与脉冲规则始终成套变化。
     final String name;
     final String label;
     final String detail;
@@ -20,6 +22,8 @@ final class StatusState {
     }
 
     static StatusState from(String raw, String incomingMessage) {
+        // 同义状态在这里归并，既兼容 Hook 的细粒度事件，也让 OverlayController 只需
+        // 识别少量稳定的视觉状态。
         String state = raw == null ? "attention" : raw.trim().toLowerCase();
         StatusState result;
         switch (state) {
@@ -55,6 +59,7 @@ final class StatusState {
                 break;
         }
 
+        // 远端 message 是可选的说明文字；非空时只替换详情，不改变状态对应的视觉语义。
         String message = incomingMessage == null ? "" : incomingMessage.trim();
         if (message.isEmpty()) return result;
         return new StatusState(result.name, result.label, message, result.color, result.pulse, result.visible);
